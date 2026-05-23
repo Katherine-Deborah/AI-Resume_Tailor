@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ header.name }} — Resume</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: Calibri, Arial, sans-serif;
+      font-size: 10.5pt;
+      color: #1a1a1a;
+      line-height: 1.3;
+      margin: 0;
+    }
+
+    /* ── Header ── */
+    h1 {
+      font-size: 17pt;
+      color: #1a2a4a;
+      letter-spacing: 0.4px;
+      margin-bottom: 3px;
+    }
+
+    .contact-line {
+      font-size: 9.5pt;
+      color: #444;
+      margin-bottom: 8px;
+    }
+
+    .contact-line a {
+      color: #1a2a4a;
+      text-decoration: none;
+    }
+
+    /* ── Section headings ── */
+    h2 {
+      font-size: 10pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: #1a2a4a;
+      border-bottom: 1.5pt solid #1a2a4a;
+      padding-bottom: 1px;
+      margin-top: 7px;
+      margin-bottom: 3px;
+    }
+
+    /* ── Summary ── */
+    .summary-text {
+      font-size: 10pt;
+      line-height: 1.4;
+      margin-bottom: 2px;
+    }
+
+    /* ── Experience / Project entries ── */
+    .entry {
+      margin-bottom: 6px;
+    }
+
+    .entry-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+
+    .org-name {
+      font-weight: bold;
+      font-size: 10.5pt;
+    }
+
+    .role-title {
+      font-style: italic;
+      font-size: 10pt;
+      color: #222;
+    }
+
+    .dates {
+      font-size: 9.5pt;
+      color: #444;
+      white-space: nowrap;
+      margin-left: 8px;
+    }
+
+    .location {
+      font-size: 9.5pt;
+      color: #555;
+    }
+
+    .project-link {
+      font-size: 9pt;
+      color: #1a2a4a;
+    }
+
+    /* ── Bullets ── */
+    ul {
+      margin: 2px 0 0 16px;
+      padding: 0;
+    }
+
+    li {
+      margin-bottom: 1.5px;
+      font-size: 10pt;
+    }
+
+    /* ── Education ── */
+    .edu-entry {
+      margin-bottom: 5px;
+    }
+
+    .coursework {
+      font-size: 9.5pt;
+      color: #333;
+      margin-top: 1px;
+    }
+
+    /* ── Skills ── */
+    .skills-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .skills-table td {
+      font-size: 10pt;
+      padding: 1.5px 0;
+      vertical-align: top;
+    }
+
+    .skills-label {
+      font-weight: bold;
+      width: 140px;
+      white-space: nowrap;
+    }
+
+    /* ── Certifications ── */
+    .cert-entry {
+      font-size: 10pt;
+      margin-bottom: 2px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ── Name & Contact ── -->
+  <h1>{{ header.name }}</h1>
+  <p class="contact-line">
+    {{ header.email }}
+    {%- if header.linkedin %} &nbsp;|&nbsp; <a href="{{ header.linkedin }}">{{ header.linkedin }}</a>{% endif %}
+    {%- if header.github %} &nbsp;|&nbsp; <a href="{{ header.github }}">{{ header.github }}</a>{% endif %}
+    {%- if header.portfolio %} &nbsp;|&nbsp; {{ header.portfolio }}{% endif %}
+  </p>
+
+  <!-- ── Summary (optional) ── -->
+  {% if summary %}
+  <h2>Summary</h2>
+  <p class="summary-text">{{ summary }}</p>
+  {% endif %}
+
+  <!-- ── Professional Experience ── -->
+  {% if experiences %}
+  <h2>Professional Experience</h2>
+  {% for exp in experiences %}
+  <div class="entry">
+    <div class="entry-header">
+      <div>
+        <span class="org-name">{{ exp.company }}</span>
+        {%- if exp.location %} &mdash; <span class="location">{{ exp.location }}</span>{% endif %}
+      </div>
+      {% if exp.dates %}<span class="dates">{{ exp.dates }}</span>{% endif %}
+    </div>
+    <div class="role-title">{{ exp.role }}</div>
+    {% if exp.bullets %}
+    <ul>
+      {% for bullet in exp.bullets %}<li>{{ bullet.text }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  <!-- ── Projects ── -->
+  {% if projects %}
+  <h2>Projects</h2>
+  {% for proj in projects %}
+  <div class="entry">
+    <div class="entry-header">
+      <div>
+        <span class="org-name">{{ proj.name }}</span>
+        {%- if proj.github %} <span style="font-size:9pt;color:#555;font-weight:normal;">(Open Source)</span> &nbsp;&mdash;&nbsp; <a class="project-link" href="{{ proj.github }}">{{ proj.github }}</a>{% endif %}
+      </div>
+    </div>
+    {% if proj.bullets %}
+    <ul>
+      {% for bullet in proj.bullets %}<li>{{ bullet.text }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  <!-- ── Education ── -->
+  {% if education %}
+  <h2>Education</h2>
+  {% for edu in education %}
+  <div class="edu-entry">
+    <div class="entry-header">
+      <div>
+        <span class="org-name">{{ edu.school }}</span>
+        {%- if edu.location %} &mdash; <span class="location">{{ edu.location }}</span>{% endif %}
+      </div>
+      {% if edu.dates %}<span class="dates">{{ edu.dates }}</span>{% endif %}
+    </div>
+    <div>{{ edu.degree }}</div>
+    {% if edu.coursework %}
+    <div class="coursework"><em>Relevant coursework:</em> {{ edu.coursework | join(", ") }}</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  <!-- ── Technical Skills ── -->
+  {% set skill_rows = [] %}
+  {% if skills.languages %}{% set _ = skill_rows.append(("Languages", skills.languages | join(", "))) %}{% endif %}
+  {% if skills.ml_ai %}{% set _ = skill_rows.append(("ML / AI", skills.ml_ai | join(", "))) %}{% endif %}
+  {% if skills.tools %}{% set _ = skill_rows.append(("Tools & Infra", skills.tools | join(", "))) %}{% endif %}
+  {% if skills.web %}{% set _ = skill_rows.append(("Web", skills.web | join(", "))) %}{% endif %}
+  {% if skills.rl_simulation %}{% set _ = skill_rows.append(("RL & Simulation", skills.rl_simulation | join(", "))) %}{% endif %}
+  {% if skills.robotics %}{% set _ = skill_rows.append(("Robotics", skills.robotics | join(", "))) %}{% endif %}
+
+  {% if skill_rows %}
+  <h2>Technical Skills</h2>
+  <table class="skills-table">
+    {% for label, value in skill_rows %}
+    <tr>
+      <td class="skills-label">{{ label }}</td>
+      <td>{{ value }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
+  <!-- ── Certifications ── -->
+  {% if certifications %}
+  <h2>Certifications</h2>
+  {% for cert in certifications %}
+  <div class="cert-entry">
+    <strong>{{ cert.name }}</strong>{% if cert.issuer %} &mdash; {{ cert.issuer }}{% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+</body>
+</html>

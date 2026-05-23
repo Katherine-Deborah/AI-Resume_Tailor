@@ -1,0 +1,24 @@
+# Secrets
+.env
+
+# Generated output
+output/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Logs
+*.log
+
+# LLM session notes
+SESSION_CONTEXT.md
+
+# OS
+.DS_Store
+Thumbs.db
