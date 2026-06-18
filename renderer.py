@@ -108,6 +108,132 @@ def export_pdf(html: str, output_path: str) -> str:
     return output_path
 
 
+def export_docx(
+    tailored: TailoredContent,
+    output_path: str,
+    summary: str = "",
+) -> str:
+    """Export TailoredContent to an editable Word document (.docx). Returns output_path."""
+    from docx import Document
+    from docx.shared import Pt
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    doc = Document()
+
+    # Remove default empty paragraph Word adds
+    for para in doc.paragraphs:
+        p = para._element
+        p.getparent().remove(p)
+
+    def _heading(text: str, level: int):
+        h = doc.add_heading(text, level=level)
+        h.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        return h
+
+    def _add_section(title: str):
+        _heading(title, level=2)
+
+    def _add_bullets(bullets):
+        for b in bullets:
+            doc.add_paragraph(b.text, style="List Bullet")
+
+    # ── Name ──────────────────────────────────────────────────────────────────
+    _heading(tailored.header.name, level=1)
+
+    # ── Contact line ──────────────────────────────────────────────────────────
+    contact_parts = [tailored.header.email]
+    if tailored.header.linkedin:
+        contact_parts.append(tailored.header.linkedin)
+    if tailored.header.github:
+        contact_parts.append(tailored.header.github)
+    if tailored.header.portfolio:
+        contact_parts.append(tailored.header.portfolio)
+    p = doc.add_paragraph(" | ".join(contact_parts))
+    p.runs[0].font.size = Pt(10)
+
+    # ── Summary ───────────────────────────────────────────────────────────────
+    if summary:
+        _add_section("Summary")
+        doc.add_paragraph(summary)
+
+    # ── Professional Experience ───────────────────────────────────────────────
+    if tailored.experiences:
+        _add_section("Professional Experience")
+        for exp in tailored.experiences:
+            p = doc.add_paragraph()
+            run = p.add_run(exp.company)
+            run.bold = True
+            if exp.location:
+                p.add_run(f" — {exp.location}")
+            if exp.dates:
+                p.add_run(f"  |  {exp.dates}")
+            doc.add_paragraph(exp.role).runs[0].italic = True
+            _add_bullets(exp.bullets)
+
+    # ── Projects ─────────────────────────────────────────────────────────────
+    if tailored.projects:
+        _add_section("Projects")
+        for proj in tailored.projects:
+            p = doc.add_paragraph()
+            run = p.add_run(proj.name)
+            run.bold = True
+            if proj.github:
+                p.add_run(f"  (Open Source)  {proj.github}")
+            _add_bullets(proj.bullets)
+
+    # ── Education ─────────────────────────────────────────────────────────────
+    if tailored.education:
+        _add_section("Education")
+        for edu in tailored.education:
+            p = doc.add_paragraph()
+            run = p.add_run(edu.school)
+            run.bold = True
+            if edu.location:
+                p.add_run(f" — {edu.location}")
+            if edu.dates:
+                p.add_run(f"  |  {edu.dates}")
+            doc.add_paragraph(edu.degree)
+            if edu.coursework:
+                doc.add_paragraph("Relevant coursework: " + ", ".join(edu.coursework))
+
+    # ── Technical Skills ──────────────────────────────────────────────────────
+    skill_rows: list[tuple[str, str]] = []
+    s = tailored.skills
+    if s.languages:
+        skill_rows.append(("Languages", ", ".join(s.languages)))
+    if s.ml_ai:
+        skill_rows.append(("ML / AI", ", ".join(s.ml_ai)))
+    if s.tools:
+        skill_rows.append(("Tools & Infra", ", ".join(s.tools)))
+    if s.web:
+        skill_rows.append(("Web", ", ".join(s.web)))
+    if s.rl_simulation:
+        skill_rows.append(("RL & Simulation", ", ".join(s.rl_simulation)))
+    if s.robotics:
+        skill_rows.append(("Robotics", ", ".join(s.robotics)))
+
+    if skill_rows:
+        _add_section("Technical Skills")
+        for label, value in skill_rows:
+            p = doc.add_paragraph()
+            run = p.add_run(f"{label}: ")
+            run.bold = True
+            p.add_run(value)
+
+    # ── Certifications ────────────────────────────────────────────────────────
+    if tailored.certifications:
+        _add_section("Certifications")
+        for cert in tailored.certifications:
+            p = doc.add_paragraph()
+            run = p.add_run(cert.name)
+            run.bold = True
+            if cert.issuer:
+                p.add_run(f" — {cert.issuer}")
+
+    doc.save(output_path)
+    return output_path
+
+
 def export_plain_text(
     tailored: TailoredContent,
     summary: str = "",

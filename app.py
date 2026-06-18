@@ -2,7 +2,7 @@
 history save/load, and JD URL scraping."""
 
 from __future__ import annotations
-import base64
+import html as _html
 import logging
 import re
 
@@ -13,7 +13,7 @@ from history_manager import list_runs, load_run, save_run
 from jd_parser import parse_jd
 from jd_scraper import ScrapingError, scrape_jd
 from matcher import match_bullets, select_resume_content
-from renderer import export_plain_text, render_resume, render_to_pdf
+from renderer import export_docx, export_pdf, export_plain_text, render_resume, render_to_pdf
 from resume_parser import load_resume
 from rewriter import analyze_fit_gaps, ats_coverage, generate_summary, rewrite_content
 
@@ -28,12 +28,75 @@ _TEMPLATE_MAP = {
 }
 
 
-def _iframe(html: str) -> str:
-    b64 = base64.b64encode(html.encode("utf-8")).decode()
+def _srcdoc_iframe(html_content: str) -> str:
+    """Same-origin srcdoc iframe so parent JS can make it contenteditable."""
+    escaped = _html.escape(html_content)
     return (
-        f'<iframe src="data:text/html;base64,{b64}" '
-        'style="width:100%;height:840px;border:1px solid #ddd;border-radius:4px;"></iframe>'
+        f'<iframe srcdoc="{escaped}" class="resume-preview-frame" '
+        'style="width:100%;height:840px;border:1px solid #ddd;border-radius:4px;">'
+        '</iframe>'
     )
+
+
+_JS_SETUP = """
+function() {
+  function setupEditorOnIframe(iframe) {
+    if (iframe._editorReady) return;
+    iframe._editorReady = true;
+
+    function syncToStore(doc) {
+      var ta = document.querySelector('#resume-html-store textarea');
+      if (!ta || !doc || !doc.body) return;
+      doc.body.removeAttribute('contenteditable');
+      var fullHtml = '<!DOCTYPE html>\\n' + doc.documentElement.outerHTML;
+      doc.body.contentEditable = 'true';
+      var nativeSetter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype, 'value'
+      ).set;
+      nativeSetter.call(ta, fullHtml);
+      ta.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
+    function attachEditing() {
+      try {
+        var doc = iframe.contentDocument;
+        if (!doc || !doc.body) { iframe._editorReady = false; return; }
+        doc.body.contentEditable = 'true';
+        doc.body.style.outline = 'none';
+        doc.body.style.cursor = 'text';
+        doc.body.addEventListener('input', function() { syncToStore(doc); });
+      } catch(e) {
+        console.warn('Resume editor setup error:', e);
+        iframe._editorReady = false;
+      }
+    }
+
+    if (iframe.contentDocument && iframe.contentDocument.readyState === 'complete') {
+      attachEditing();
+    } else {
+      iframe.addEventListener('load', attachEditing);
+    }
+  }
+
+  var observer = new MutationObserver(function(mutations) {
+    mutations.forEach(function(m) {
+      m.addedNodes.forEach(function(node) {
+        if (node.nodeType !== 1) return;
+        if (node.matches && node.matches('.resume-preview-frame')) {
+          setupEditorOnIframe(node);
+        }
+        var frames = node.querySelectorAll ? node.querySelectorAll('.resume-preview-frame') : [];
+        Array.prototype.forEach.call(frames, setupEditorOnIframe);
+      });
+    });
+  });
+
+  observer.observe(document.body, {childList: true, subtree: true});
+  Array.prototype.forEach.call(
+    document.querySelectorAll('.resume-preview-frame'), setupEditorOnIframe
+  );
+}
+"""
 
 
 def _run_choices() -> list[tuple[str, str]]:
@@ -47,9 +110,30 @@ def _run_choices() -> list[tuple[str, str]]:
     return choices
 
 
+def render_edited_pdf(raw_html: str) -> str | None:
+    """Generate a PDF from the user-edited resume HTML, no automatic bullet trimming."""
+    if not raw_html or not raw_html.strip():
+        return None
+    try:
+        clean = re.sub(r'\s*contenteditable="[^"]*"', "", raw_html)
+        out_path = settings.output_dir / "tailored_edited.pdf"
+        export_pdf(clean, str(out_path))
+        return str(out_path)
+    except Exception as exc:
+        logger.error("Edited PDF render failed: %s", exc)
+        return None
+
+
+def _reset_preview(original_html: str) -> tuple:
+    """Restore the editable preview and html_store to the original AI-generated HTML."""
+    if not original_html:
+        return gr.update(), gr.update()
+    return _srcdoc_iframe(original_html), original_html
+
+
 def _status_only(msg: str) -> tuple:
     """Yield when only the status line should change; all other outputs are blank."""
-    return (msg, "", None, None, "", [], "", gr.update(value="", visible=False), "", [], gr.update())
+    return (msg, "", None, None, None, "", [], "", gr.update(value="", visible=False), "", [], gr.update(), "", gr.update())
 
 
 def run_pipeline(jd_text: str, level: str, template_label: str):
@@ -113,6 +197,7 @@ def run_pipeline(jd_text: str, level: str, template_label: str):
     company_safe = _SAFE.sub("_", parsed_jd.company)[:40]
     out_path = settings.output_dir / f"tailored_{company_safe}.pdf"
     txt_path = settings.output_dir / f"tailored_{company_safe}.txt"
+    docx_path = settings.output_dir / f"tailored_{company_safe}.docx"
 
     try:
         pdf_path, trimmed = render_to_pdf(
@@ -142,8 +227,17 @@ def run_pipeline(jd_text: str, level: str, template_label: str):
         logger.warning("Plain text export failed (%s) — skipping", exc)
         txt_file_path = None
 
+    # Word document export
+    try:
+        export_docx(tailored, str(docx_path), summary)
+        docx_file_path = str(docx_path)
+    except Exception as exc:
+        logger.warning("DOCX export failed (%s) — skipping", exc)
+        docx_file_path = None
+
     # ── HTML preview (separate render — original content, no page trimming) ───
-    html_preview = _iframe(render_resume(tailored, summary, template_name))
+    raw_html = render_resume(tailored, summary, template_name)
+    html_preview = _srcdoc_iframe(raw_html)
 
     # ── ATS coverage panel ────────────────────────────────────────────────────
     pct = ats.coverage_pct
@@ -247,6 +341,7 @@ def run_pipeline(jd_text: str, level: str, template_label: str):
         html_preview,
         str(pdf_path),
         txt_file_path,
+        docx_file_path,
         coverage_html,
         keyword_rows,
         gap_html_content,
@@ -254,6 +349,8 @@ def run_pipeline(jd_text: str, level: str, template_label: str):
         honesty_text,
         diff_rows,
         gr.update(choices=_run_choices()),
+        raw_html,   # html_store — seed with original for "Download Edited PDF" before any edits
+        raw_html,   # original_html_state — saved for the Reset button
     )
 
 
@@ -273,7 +370,7 @@ def fetch_jd(url: str) -> tuple[str, str]:
 
 def load_history_run(run_id: str) -> tuple:
     """Load a previous run: restores JD, level, and files if still on disk."""
-    _blank = ("", "moderate", None, None, "", "")
+    _blank = ("", "moderate", None, None, None, "", "")
     if not run_id:
         return _blank
     try:
@@ -285,6 +382,9 @@ def load_history_run(run_id: str) -> tuple:
 
         txt_path = pdf_path.replace(".pdf", ".txt") if pdf_path else ""
         txt_out = txt_path if txt_path and _Path(txt_path).exists() else None
+
+        docx_path = pdf_path.replace(".pdf", ".docx") if pdf_path else ""
+        docx_out = docx_path if docx_path and _Path(docx_path).exists() else None
 
         pct_val = r.get("ats_coverage_pct", 0)
         pct = f"{pct_val:.0%}"
@@ -305,7 +405,7 @@ def load_history_run(run_id: str) -> tuple:
         )
 
         status = f"Loaded: {r['job_title']} @ {r['company']} ({ts})"
-        return r["jd_text"], r["level"], pdf_out, txt_out, preview, status
+        return r["jd_text"], r["level"], pdf_out, txt_out, docx_out, preview, status
     except Exception:
         return _blank
 
@@ -352,7 +452,7 @@ def _job_matches_html() -> str:
 
 
 def build_ui() -> gr.Blocks:
-    with gr.Blocks(title="AI Resume Tailor", theme=gr.themes.Default(), css=_SIDEBAR_CSS) as demo:
+    with gr.Blocks(title="AI Resume Tailor", theme=gr.themes.Default(), css=_SIDEBAR_CSS, js=_JS_SETUP) as demo:
 
         with gr.Row(equal_height=False):
 
@@ -422,10 +522,28 @@ def build_ui() -> gr.Blocks:
 
                 with gr.Tabs():
                     with gr.Tab("Resume Preview"):
+                        gr.HTML(
+                            "<p style='color:#64748b;font-size:0.85em;margin:0 0 4px'>"
+                            "Click anywhere in the preview to edit text inline. "
+                            "Use <strong>Download Edited PDF</strong> to export your changes.</p>"
+                        )
                         preview_html = gr.HTML()
                         with gr.Row():
-                            pdf_file = gr.File(label="Download PDF")
+                            pdf_file = gr.File(label="Download PDF (auto-trimmed)")
                             txt_file = gr.File(label="Download TXT")
+                            docx_file = gr.File(label="Download DOCX (editable Word)")
+                        with gr.Row():
+                            reset_btn = gr.Button("↺ Reset to original", size="sm")
+                            edit_pdf_btn = gr.Button("Download Edited PDF", size="sm", variant="primary")
+                        edit_pdf_file = gr.File(label="Edited PDF")
+                        html_store = gr.Textbox(
+                            value="",
+                            label="",
+                            elem_id="resume-html-store",
+                            visible=False,
+                            interactive=True,
+                        )
+                        original_html_state = gr.State(value="")
 
                     with gr.Tab("ATS Coverage"):
                         coverage_md = gr.HTML()
@@ -459,6 +577,7 @@ def build_ui() -> gr.Blocks:
             preview_html,
             pdf_file,
             txt_file,
+            docx_file,
             coverage_md,
             coverage_table,
             gap_html,
@@ -466,6 +585,8 @@ def build_ui() -> gr.Blocks:
             honesty_md,
             diff_table,
             history_dd,
+            html_store,
+            original_html_state,
         ]
 
         generate_btn.click(
@@ -487,13 +608,25 @@ def build_ui() -> gr.Blocks:
         load_btn.click(
             fn=load_history_run,
             inputs=[history_dd],
-            outputs=[jd_input, level_radio, pdf_file, txt_file, preview_html, status_box],
+            outputs=[jd_input, level_radio, pdf_file, txt_file, docx_file, preview_html, status_box],
         )
 
         refresh_matches_btn.click(
             fn=_job_matches_html,
             inputs=[],
             outputs=[job_matches_panel],
+        )
+
+        reset_btn.click(
+            fn=_reset_preview,
+            inputs=[original_html_state],
+            outputs=[preview_html, html_store],
+        )
+
+        edit_pdf_btn.click(
+            fn=render_edited_pdf,
+            inputs=[html_store],
+            outputs=[edit_pdf_file],
         )
 
     return demo
